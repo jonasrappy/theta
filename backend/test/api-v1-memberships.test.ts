@@ -189,7 +189,7 @@ async function resetVictim(): Promise<void> {
 }
 
 describe("GET /api/v1/groups/{ref}/members", () => {
-  it("lists ACTIVE members by default, newest join first, with no total", async () => {
+  it("lists ACTIVE members by default, admins first, then newest join, with no total", async () => {
     const res = await get(`/api/v1/groups/${group.slug}/members`, "member");
     expect(res.statusCode).toBe(200);
     const body = res.json<{
@@ -297,31 +297,43 @@ describe("GET /api/v1/groups/{ref}/members", () => {
 
   /**
    * Admins, then moderators, then members; inside each, newest join first.
-   * `owner` (admin) has the lowest id and every member of `group` shares one
-   * `joined_at`, so join order alone would put the admin LAST — the role is
-   * what moves it forward, and paging one at a time crosses both seams.
+   * The admin and the moderator are given the OLDEST joins, so join order
+   * alone would put them last — only the role can move them forward — and
+   * paging one at a time crosses both seams.
    */
   it("lists admins, then moderators, then members, paging across the seams", async () => {
-    const seen: number[] = [];
-    let cursor: string | null = null;
-    for (let page = 0; page < 10; page += 1) {
-      const url: string = `/api/v1/groups/${group.slug}/members?limit=1${
-        cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""
-      }`;
-      const res = await get(url, "member");
-      expect(res.statusCode).toBe(200);
-      seen.push(...res.json<{ data: { user: { id: number } }[] }>().data.map((m) => m.user.id));
-      const info = res.json<{ page: { nextCursor: string | null; hasMore: boolean } }>().page;
-      if (!info.hasMore) break;
-      cursor = info.nextCursor;
+    await admin`
+      UPDATE memberships
+         SET joined_at = CASE user_id WHEN ${owner.id} THEN now() - interval '3 days'
+                                      ELSE now() - interval '2 days' END
+       WHERE group_id = ${group.id} AND user_id IN (${owner.id}, ${moderator.id})`;
+    try {
+      const seen: number[] = [];
+      let cursor: string | null = null;
+      for (let page = 0; page < 10; page += 1) {
+        const url: string = `/api/v1/groups/${group.slug}/members?limit=1${
+          cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""
+        }`;
+        const res = await get(url, "member");
+        expect(res.statusCode).toBe(200);
+        seen.push(...res.json<{ data: { user: { id: number } }[] }>().data.map((m) => m.user.id));
+        const info = res.json<{ page: { nextCursor: string | null; hasMore: boolean } }>().page;
+        if (!info.hasMore) break;
+        cursor = info.nextCursor;
+      }
+      const membersDesc = (
+        await admin<{ user_id: number }[]>`
+          SELECT user_id FROM memberships
+           WHERE group_id = ${group.id} AND user_id IN ${admin([member.id, victim.id])}
+           ORDER BY COALESCE(joined_at, '-infinity'::timestamptz) DESC, id DESC`
+      ).map((r) => Number(r.user_id));
+      expect(seen).toEqual([owner.id, moderator.id, ...membersDesc]);
+    } finally {
+      // The file's other tests read the setup's one shared `joined_at`.
+      await admin`
+        UPDATE memberships SET joined_at = now() - interval '1 day'
+         WHERE group_id = ${group.id} AND user_id IN (${owner.id}, ${moderator.id})`;
     }
-    const membersDesc = (
-      await admin<{ user_id: number }[]>`
-        SELECT user_id FROM memberships
-         WHERE group_id = ${group.id} AND user_id IN ${admin([member.id, victim.id])}
-         ORDER BY COALESCE(joined_at, '-infinity'::timestamptz) DESC, id DESC`
-    ).map((r) => Number(r.user_id));
-    expect(seen).toEqual([owner.id, moderator.id, ...membersDesc]);
   });
 
   it("refuses a cursor minted against another status filter (§1.3)", async () => {

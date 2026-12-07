@@ -2730,14 +2730,15 @@ export async function listGroupPointsPage(
 }
 
 /**
- * THE MEMBER LIST, cursor-paged on `(joined_at DESC NULLS LAST, id DESC)` —
- * the ordering `listMembers` already had, which is why the keyset is
- * expressible without changing what the screen shows.
+ * THE MEMBER LIST: admins, then moderators, then members (a role RANK,
+ * ascending), each cursor-paged on `(joined_at DESC NULLS LAST, id DESC)`.
  *
- * `NULLS LAST` is spelled `coalesce(joined_at, '-infinity')` so the whole
- * thing is ONE row-value comparison; drizzle/0017 carries the matching index.
- * `avatarFirst` (OSO-765) puts a has-no-picture flag in front of it, which
- * that index does not cover — see the note at the sort below.
+ * `NULLS LAST` is spelled `coalesce(joined_at, '-infinity')` so the tail of
+ * the keyset is ONE row-value comparison; drizzle/0184 carries the matching
+ * index, with the rank's CASE spelled exactly as below. `avatarFirst`
+ * (OSO-765) puts a has-no-picture flag in the rank's place, which no index
+ * covers — see the note at the sort below. The rank can change mid-scroll (a
+ * promotion), which skips or repeats that one person; harmless for a list.
  * A PENDING applicant has no `joined_at`, so the admin queue is exactly the
  * rows this expression pushes to the end.
  *
@@ -2784,9 +2785,10 @@ export async function listMembersPage(
   // A leading RANK, ascending, before the newest-joined-first order: the
   // ROLE by default — admins, then moderators, then members, so the people
   // who run the group head the list — or, under `avatarFirst`, "has no
-  // picture", for the group header's row of faces. Kept simple: sorts the
-  // group's whole roster to take a page; fine at today's group sizes, an
-  // index on the rank if a group reaches thousands.
+  // picture", for the group header's row of faces. The role's CASE is
+  // drizzle/0184's index expression: change both or neither. `avatarFirst`
+  // sorts the group's whole roster to take eight; fine at today's group
+  // sizes, an index on the flag if a group reaches thousands.
   const rank = query.avatarFirst
     ? sql<number>`(${users.avatarUploadId} IS NULL)::int`
     : sql<number>`(CASE ${memberships.role} WHEN 'admin' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END)`;
