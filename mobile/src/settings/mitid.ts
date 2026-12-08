@@ -119,7 +119,13 @@ export function useMitidFlow(me: Me | null, openWeb: (path: string) => void, ope
     (url: string, fromSession: boolean): { outcome: Promise<Outcome>; created: boolean; web?: WebStart } | null => {
       const back = mitidReturn(url);
       const rec = getRecord();
-      const seen = mitidLinkDetail(rec, url, meId, Date.now());
+      // Diagnostics only: a record it cannot read must not stop the link.
+      let seen: ReturnType<typeof mitidLinkDetail> | undefined;
+      try {
+        seen = mitidLinkDetail(rec, url, meId, Date.now());
+      } catch {
+        // `seen` stays undefined.
+      }
       Sentry.addBreadcrumb({ category: "mitid", message: fromSession ? "session link" : "link", data: seen });
       // Idura's error without a state belongs to the live flow — running, or Android's kept one after `dismiss`.
       const state = back.state ?? ("reason" in back ? rec?.state : undefined);
@@ -241,7 +247,7 @@ export function useMitidFlow(me: Me | null, openWeb: (path: string) => void, ope
           return err instanceof ApiError && err.status === 404 ? "unavailable" : apiFailed("start", err);
         }
         setRecord({ state, userId: meId!, startedAt: Date.now(), web, earlier });
-        Sentry.addBreadcrumb({ category: "mitid", message: "start", data: { earlier: earlier.length } });
+        Sentry.addBreadcrumb({ category: "mitid", message: "start", data: { earlier: earlier.length, prevAnswered } });
         begun = state;
         // Fixture mode (Maestro on a simulator) cannot finish a real MitID login:
         // it skips the browser and pretends Idura answered with a code.
@@ -270,6 +276,8 @@ export function useMitidFlow(me: Me | null, openWeb: (path: string) => void, ope
       setBusy(true);
       // The attempts this one replaces, still answered (logic.ts `mitidEarlier`) — not one that made its outcome.
       const earlier = mitidEarlier(getRecord(), meId, Date.now());
+      // An answered attempt is not kept in `earlier`: its link arriving again would be refused (THETA-MOBILE-12).
+      const prevAnswered = !!getRecord()?.outcome;
       setRecord(null); // first: a taken or expired flow no longer answers
       try {
         const r = await flow();

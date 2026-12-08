@@ -305,7 +305,7 @@ const stateMadeAt = (state: string | undefined) => {
  * 2026-12-08): a refusal's report and every link's breadcrumb, so the next
  * refusal says where its link came from. `linkVsFlowS` is by the server's
  * clock on both sides: below 0 an older attempt's link, above 0 a newer one
- * (the record lost or overwritten). No code, no state, nothing about the member.
+ * (the record lost or overwritten); `linkAgeS` is by the phone's clock. No code, no state, nothing about the member.
  */
 export function mitidLinkDetail(rec: MitidFlowRecord | null, url: string, userId: number | undefined, nowMs: number) {
   const back = mitidReturn(url);
@@ -317,6 +317,7 @@ export function mitidLinkDetail(rec: MitidFlowRecord | null, url: string, userId
     link: "code" in back ? "code" : `error:${back.reason}`,
     linkPath: url.split(/[?#]/)[0],
     linkHasState: state !== undefined,
+    linkHasCode: /[?&]code=[^&#]/.test(url),
     linkAgeS: linkAt === null ? null : Math.round((nowMs - linkAt) / 1000),
     linkVsFlowS: linkAt === null || flowAt === null ? null : Math.round((linkAt - flowAt) / 1000),
     flow: !rec ? "none" : rec.userId !== userId ? "otherUser" : flowLive(rec.startedAt, nowMs) ? "live" : "expired",
