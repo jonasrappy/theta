@@ -129,6 +129,15 @@ eq(L.mitidLinkDetail(null, "theta://verificer?error=server_error", undefined, at
   flow: "none", flowAgeS: null, earlier: 0, linkIsEarlier: false,
 });
 eq(L.mitidLinkDetail(live, "theta://verificer?code=c&state=s", 2, at).flow, "otherUser");
+// Android: an older attempt's tab answers a later session (THETA-MOBILE-12).
+const older = (url, taken = []) => L.mitidOlderLink(live, L.mitidReturn(url), taken);
+const old = `app.${t36(at - 60_000 - 14 * 60_000)}.o`; // 14 minutes before the flow
+eq(older(`theta://verificer?code=c&state=${old}`), "exchange", "a code not used yet: the server decides");
+eq(older(`theta://verificer?code=c&state=${old}`, [old]), "again", "a spent code: MitID once more");
+eq(older(`theta://verificer?code=c&state=app.${t36(at - 60_000 - 15 * 60_000)}.o`), "again", "past 15 minutes");
+eq(older(`theta://verificer?error=access_denied&error_description=user_aborted&state=${old}`), "asIs", "a cancel in the old tab");
+eq(older(`theta://verificer?code=c&state=app.${t36(at)}.n`), null, "a newer state");
+eq(older("theta://verificer?code=c&state=s"), null, "not a server state");
 for (const odd of ["s", "app..x", "web.123.x"]) eq(L.mitidLinkDetail(live, `theta://verificer?code=c&state=${odd}`, 1, at).linkVsFlowS, null, odd);
 eq(L.mitidLinkDetail(live, "theta://verificer?code=c", 1, at), { ...L.mitidLinkDetail(live, "theta://verificer", 1, at), linkHasCode: true }, "a code that lost its state");
 eq(L.mitidLinkDetail(live, "theta://verificer?code=c&state=s", 1, at + 3_600_000).flow, "expired");

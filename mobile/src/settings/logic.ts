@@ -301,6 +301,30 @@ const stateMadeAt = (state: string | undefined) => {
 };
 
 /**
+ * ANDROID: A LINK FROM AN OLDER ATTEMPT'S TAB (THETA-MOBILE-12, 2026-12-08).
+ * While the first attempt's tab is open, a new tap on MitID only brings that
+ * tab back (expo-web-browser's proxy has a task of its own): the new attempt's
+ * page never loads, and what the member does there answers the OLD state, often
+ * outside `earlier` (five taps on, or once that attempt was answered). What the
+ * session does with such a link, the tab closed by then:
+ * - "asIs": Idura's error, as the flow's own (a cancel is the member's choice);
+ * - "exchange": a code not used yet, within 15 minutes: the server decides;
+ * - "again": a code already used (`taken`), or older than that: MitID once more, in a new tab;
+ * - null: no older attempt of this flow (a newer state, another shape): refused as before.
+ */
+export function mitidOlderLink(
+  rec: MitidFlowRecord,
+  back: ReturnType<typeof mitidReturn>,
+  taken: readonly string[],
+): "asIs" | "exchange" | "again" | null {
+  const linkAt = stateMadeAt(back.state);
+  const flowAt = stateMadeAt(rec.state);
+  if (linkAt === null || flowAt === null || linkAt > flowAt) return null;
+  if ("reason" in back) return "asIs";
+  return taken.includes(back.state) || flowAt - linkAt >= MITID_FLOW_MS ? "again" : "exchange";
+}
+
+/**
  * WHAT A RETURN LINK WAS, BESIDE THE FLOW IT CAME TO (THETA-MOBILE-12,
  * 2026-12-08): a refusal's report and every link's breadcrumb, so the next
  * refusal says where its link came from. `linkVsFlowS` is by the server's
