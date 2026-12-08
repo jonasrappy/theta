@@ -50,7 +50,6 @@ import authMessages from "../i18n/messages/auth";
 import common from "../i18n/messages/common";
 import feedbackMessages from "../i18n/messages/feedback";
 import m from "../i18n/messages/profile";
-import invites from "../i18n/messages/invites";
 import settings from "../i18n/messages/settings";
 import { useConfirm } from "../ui/confirm";
 import { CoverButton } from "../ui/CoverButton";
@@ -146,7 +145,6 @@ export function ProfileScreen({ id }: { id: number }) {
 
   const auth = useAuthMaybe();
   const ts = useT(settings);
-  const ti = useT(invites);
   const [signingOut, setSigningOut] = useState(false);
   // Someone else's "…": the app's own bottom drawer, as everywhere else — not
   // the system's alert box Android drew (Thea, 2026-10-08).
@@ -368,8 +366,6 @@ export function ProfileScreen({ id }: { id: number }) {
         {own && (
           <View style={styles.pageButtons}>
             <Button variant="secondary" icon="settings-outline" label={tm.settings} onPress={() => openPath("/indstillinger")} style={styles.button} />
-            {/* Your own invitation links (OSO-975) — gone when a Theta admin has switched "Kan invitere" off. */}
-            {me?.can.invite && <Button variant="secondary" icon="person-add-outline" label={ti.title} onPress={() => openPath("/inviter")} style={styles.button} />}
             {/* The site administration (the web header's shield), here rather than in the dock (OSO-961). */}
             {me?.can.administerSite && <Button variant="secondary" icon="shield-outline" label={tm.admin} onPress={() => openPath("/admin")} style={styles.button} />}
             {/* Besides the feed's bulb, the one other way in (OSO-1085). */}
