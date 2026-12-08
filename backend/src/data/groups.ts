@@ -2696,7 +2696,7 @@ export async function listGroupPointsPage(
  * ascending), each cursor-paged on `(joined_at DESC NULLS LAST, id DESC)`.
  *
  * `NULLS LAST` is spelled `coalesce(joined_at, '-infinity')` so the tail of
- * the keyset is ONE row-value comparison; drizzle/0185 carries the matching
+ * the keyset is ONE row-value comparison; drizzle/0186 carries the matching
  * index, with the rank's CASE spelled exactly as below. `avatarFirst`
  * (OSO-765) puts a has-no-picture flag in the rank's place, which no index
  * covers — see the note at the sort below. The rank can change mid-scroll (a
@@ -2748,7 +2748,7 @@ export async function listMembersPage(
   // ROLE by default — admins, then moderators, then members, so the people
   // who run the group head the list — or, under `avatarFirst`, "has no
   // picture", for the group header's row of faces. The role's CASE is
-  // drizzle/0185's index expression: change both or neither. `avatarFirst`
+  // drizzle/0186's index expression: change both or neither. `avatarFirst`
   // sorts the group's whole roster to take eight; fine at today's group
   // sizes, an index on the flag if a group reaches thousands.
   const rank = query.avatarFirst
