@@ -21,7 +21,7 @@ import { profileKey } from "../profile/hooks";
 import { MITID_RETURN, mitidLink } from "../shell/routes";
 import { useToast } from "../ui/Toast";
 import common from "../i18n/messages/common";
-import { mitidEarlier, mitidFailure, mitidLinkDetail, mitidRefusal, mitidReturn, mitidStillOpen, type MitidFlowRecord, type MitidMessage } from "./logic";
+import { mitidEarlier, mitidFailure, mitidLinkDetail, mitidOlderLink, mitidRefusal, mitidReturn, mitidStillOpen, type MitidFlowRecord, type MitidMessage } from "./logic";
 
 /**
  * MITID IN A NATIVE AUTH SESSION (OSO-846). MitID refuses to run in an
@@ -36,7 +36,10 @@ import { mitidEarlier, mitidFailure, mitidLinkDetail, mitidRefusal, mitidReturn,
  * memory, and on disk until a link is taken, so it survives a cold start).
  * The new record still answers the member's earlier attempts that are live
  * (`earlier`, logic.ts): on Android the first one's link can arrive during the
- * second, and the server takes it as readily.
+ * second, and the server takes it as readily. A tap while an older attempt's
+ * tab is still open only brings that tab back, so its link can come even from
+ * outside `earlier`: a code not used yet still goes to the server, and a spent
+ * one opens MitID once more, in a new tab (logic.ts `mitidOlderLink`).
  * Every return link — the session's result, Android's Linking, the link that
  * launched the app — goes through `handleReturn`: the first link for the
  * record's state makes the outcome and keeps it on the record; any later one
@@ -53,7 +56,8 @@ import { mitidEarlier, mitidFailure, mitidLinkDetail, mitidRefusal, mitidReturn,
  * moves the verification here (`move`); the outcome is shown as any other.
  */
 type Takeover = { maskedEmail: string; token: string };
-type Outcome = "verified" | "cancelled" | "unavailable" | { failed: MitidMessage } | { takeover: Takeover };
+/** `again`: the link came from an older attempt's tab and cannot answer; `start` opens MitID once more (logic.ts `mitidOlderLink`). */
+type Outcome = "verified" | "cancelled" | "unavailable" | "again" | { failed: MitidMessage } | { takeover: Takeover };
 /** A flow started by a page's MitID button: its path (the fallback), and its WebView's reload. */
 type WebStart = { path: string; reload: () => void };
 /** `outcomeState`: the state whose link made `outcome` — the record's own, or an earlier attempt's. */
@@ -82,6 +86,8 @@ function completedLine(done: Completed | null, tv: (typeof verificationMessages)
 }
 
 let record: Flow | null | undefined; // undefined: not read from disk yet
+/** The states whose code went to the server, newest last: their links again are spent (`mitidOlderLink`). */
+const taken: string[] = [];
 const getRecord = () => (record === undefined ? (record = readStored<Flow>(MITID_FLOW)) : record);
 /** On disk only while no link was taken: a taken flow's later links are memory's to answer. */
 const setRecord = (r: Flow | null) => {
@@ -131,7 +137,12 @@ export function useMitidFlow(me: Me | null, openWeb: (path: string) => void, ope
       const state = back.state ?? ("reason" in back ? rec?.state : undefined);
       if (rec?.outcome && (rec.outcomeState ?? rec.state) === state) return { outcome: rec.outcome, created: false, web: rec.web };
       const refused = mitidRefusal(rec, state, meId, Date.now());
-      if (refused) return fromSession ? { outcome: Promise.resolve(failed(refused, undefined, undefined, seen)), created: true } : null;
+      // An older attempt's tab answered this session (THETA-MOBILE-12): see what it brought before refusing it.
+      const older = refused === "stateMismatch" && fromSession ? mitidOlderLink(rec!, back, taken, Date.now()) : null;
+      if (older === "again") return { outcome: Promise.resolve("again"), created: true };
+      if (refused && !older) return fromSession ? { outcome: Promise.resolve(failed(refused, undefined, undefined, seen)), created: true } : null;
+      // A code goes to the server once: its link again finds it spent.
+      if (!("reason" in back) && taken.push(back.state) > 10) taken.shift();
       const outcome =
         "reason" in back
           ? Promise.resolve(failed(back.reason, back.detail))
@@ -192,7 +203,7 @@ export function useMitidFlow(me: Me | null, openWeb: (path: string) => void, ope
         // The backend is older than this app: the web's flow, for this tap (`web=1` is not taken over).
         const path = web?.path ?? `/verificer?return=${encodeURIComponent(`/profil/${meId}`)}`;
         openWeb(`${path}${path.includes("?") ? "&" : "?"}web=1`);
-      } else if (r === "cancelled") {
+      } else if (r === "cancelled" || r === "again") {
         // Their own choice: nothing is said.
       } else if ("takeover" in r) {
         const text = [tm.takeoverBody(r.takeover.maskedEmail), tm.takeoverConsequence, tm.takeoverOtherAccount, tm.takeoverOtherEmail];
@@ -280,7 +291,13 @@ export function useMitidFlow(me: Me | null, openWeb: (path: string) => void, ope
       const prevAnswered = !!getRecord()?.outcome;
       setRecord(null); // first: a taken or expired flow no longer answers
       try {
-        const r = await flow();
+        let r = await flow();
+        // The older attempt's link closed its tab (expo-web-browser's `onNewIntent`): once more, in a new tab.
+        if (r === "again") {
+          Sentry.addBreadcrumb({ category: "mitid", message: "again" });
+          r = await flow();
+          if (r === "again") r = failed("stateMismatch");
+        }
         // A flow that ended without taking a link forgets it — an abandoned one must not complete later.
         if (r !== null && !record?.outcome) setRecord(null);
         if (r !== null) show(r, web);
