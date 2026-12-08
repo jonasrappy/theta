@@ -217,19 +217,19 @@ describe("GET /api/v1/search", () => {
   });
 
   it("finds the same names with lowercase, title case and uppercase Danish letters", async () => {
-    const starts = await createGroup({ name: "Æblekredsen Syd", privacyLevel: "public_group" });
-    const contains = await createGroup({ name: "Venner af æblekredsen", privacyLevel: "public_group" });
+    const starts = await createGroup({ name: "Ældresagen Testgruppe Nord", privacyLevel: "public_group" });
+    const contains = await createGroup({ name: "Testgruppe om ældresagen", privacyLevel: "public_group" });
     const event = await seedEvent({
-      title: "Æblekredsens høstfest",
+      title: "Ældresagen holder høstfest",
       groupId: starts.id,
       isPrivate: false,
       authorId: member.id,
     });
-    const person = await createUser({ name: "Æblekredsen Anna" });
+    const person = await createUser({ name: "Anna Ældresagen" });
     const expected = [`group:${starts.id}`, `group:${contains.id}`, `event:${event}`, `user:${person.id}`];
 
     for (const mode of ["", "&perType=4"]) {
-      for (const terms of [["æb", "Æb", "ÆB"], ["æblekredsen", "Æblekredsen", "ÆBLEKREDSEN"]]) {
+      for (const terms of [["æl", "Æl", "ÆL"], ["ældresagen", "Ældresagen", "ÆLDRESAGEN"]]) {
         const results: string[][] = [];
         for (const term of terms) {
           const res = await get(`/api/v1/search?q=${encodeURIComponent(term)}&types=groups,events,users${mode}`, member);
