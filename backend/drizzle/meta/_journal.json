@@ -1331,6 +1331,13 @@
       "when": 1796751517876,
       "tag": "0189_feedback_faq",
       "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1796765012000,
+      "tag": "0190_users_search_folded_name_trgm",
+      "breakpoints": true
     }
   ]
 }

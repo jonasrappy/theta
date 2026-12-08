@@ -43,14 +43,13 @@ import { readFileSync } from "node:fs";
  * the migrated database and not in the schema-built one.
  *
  * Nothing here is a defect. Drizzle's schema DSL cannot express row-level
- * security, triggers or views at all, and the nine indexes are expression and
- * partial indexes that it CAN express — but each one it records is one more
+ * security, triggers or views at all. It can express the partial and
+ * expression indexes, but each one it records is one more
  * definition that has to match production byte for byte, and drizzle-kit only
  * ever emits DDL for an object it has recorded. An index it has never heard of
  * is an index it cannot drop, which is the safer side to be on. The trigram
- * index on `users.name` (0143) is the tenth, and the one it could not build:
- * its operator class comes from the `pg_trgm` extension, which the schema
- * DSL does not create.
+ * indexes for `users.name` use an operator class from the `pg_trgm` extension,
+ * which the schema DSL does not create.
  *
  * ADDING TO THIS LIST IS THE POINT. A new hand-written object is a deliberate
  * line here, in the same commit as the migration that creates it, rather than
@@ -73,6 +72,7 @@ const HAND_WRITTEN_ONLY = {
     "posts_feed_group_pinned_created_idx",
     "posts_search_danish_idx",
     "users_name_trgm_idx",
+    "users_search_folded_name_trgm_idx",
   ],
 };
 
