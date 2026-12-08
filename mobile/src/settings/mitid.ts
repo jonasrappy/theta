@@ -138,7 +138,7 @@ export function useMitidFlow(me: Me | null, openWeb: (path: string) => void, ope
       if (rec?.outcome && (rec.outcomeState ?? rec.state) === state) return { outcome: rec.outcome, created: false, web: rec.web };
       const refused = mitidRefusal(rec, state, meId, Date.now());
       // An older attempt's tab answered this session (THETA-MOBILE-12): see what it brought before refusing it.
-      const older = refused === "stateMismatch" && fromSession ? mitidOlderLink(rec!, back, taken) : null;
+      const older = refused === "stateMismatch" && fromSession ? mitidOlderLink(rec!, back, taken, Date.now()) : null;
       if (older === "again") return { outcome: Promise.resolve("again"), created: true };
       if (refused && !older) return fromSession ? { outcome: Promise.resolve(failed(refused, undefined, undefined, seen)), created: true } : null;
       // A code goes to the server once: its link again finds it spent.
@@ -292,7 +292,7 @@ export function useMitidFlow(me: Me | null, openWeb: (path: string) => void, ope
       setRecord(null); // first: a taken or expired flow no longer answers
       try {
         let r = await flow();
-        // The older attempt's tab is closed now: once more, and this time in a new tab.
+        // The older attempt's link closed its tab (expo-web-browser's `onNewIntent`): once more, in a new tab.
         if (r === "again") {
           Sentry.addBreadcrumb({ category: "mitid", message: "again" });
           r = await flow();

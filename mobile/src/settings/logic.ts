@@ -306,22 +306,25 @@ const stateMadeAt = (state: string | undefined) => {
  * tab back (expo-web-browser's proxy has a task of its own): the new attempt's
  * page never loads, and what the member does there answers the OLD state, often
  * outside `earlier` (five taps on, or once that attempt was answered). What the
- * session does with such a link, the tab closed by then:
+ * session does with such a link (the link itself closes that tab: expo-web-browser's
+ * `onNewIntent` finishes the proxy's task):
  * - "asIs": Idura's error, as the flow's own (a cancel is the member's choice);
- * - "exchange": a code not used yet, within 15 minutes: the server decides;
- * - "again": a code already used (`taken`), or older than that: MitID once more, in a new tab;
+ * - "exchange": a code not used yet, within the server's 15 minutes: it decides;
+ * - "again": a code already used (`taken`), or past them: MitID once more, in a new tab;
  * - null: no older attempt of this flow (a newer state, another shape): refused as before.
  */
 export function mitidOlderLink(
   rec: MitidFlowRecord,
   back: ReturnType<typeof mitidReturn>,
   taken: readonly string[],
+  nowMs: number,
 ): "asIs" | "exchange" | "again" | null {
   const linkAt = stateMadeAt(back.state);
   const flowAt = stateMadeAt(rec.state);
   if (linkAt === null || flowAt === null || linkAt > flowAt) return null;
   if ("reason" in back) return "asIs";
-  return taken.includes(back.state) || flowAt - linkAt >= MITID_FLOW_MS ? "again" : "exchange";
+  // Its age now: how much older than the flow's state (the server's clock), plus the flow's age (the phone's).
+  return taken.includes(back.state) || flowAt - linkAt + (nowMs - rec.startedAt) >= MITID_FLOW_MS ? "again" : "exchange";
 }
 
 /**
