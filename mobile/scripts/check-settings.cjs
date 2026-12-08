@@ -116,6 +116,20 @@ eq(L.mitidRefusal(null, "app.x.y", 1, at), "flowExpired");
 eq(L.mitidRefusal(rec, "app.x.z", 1, at), "stateMismatch");
 eq(L.mitidRefusal(rec, undefined, 1, at), "stateMismatch");
 eq(L.mitidRefusal(rec, "app.x.y", 2, at), "flowExpired");
+// What a refused link was (THETA-MOBILE-12): an older attempt's, by the server's clock on both sides.
+const t36 = (ms) => Math.floor(ms / 1000).toString(36);
+const live = { state: `app.${t36(at - 60_000)}.r`, userId: 1, startedAt: at - 60_000, earlier: [{ state: `app.${t36(at - 300_000)}.e`, startedAt: at - 300_000 }] };
+eq(L.mitidLinkDetail(live, `theta://verificer?code=c&state=app.${t36(at - 3_600_000)}.old`, 1, at), {
+  link: "code", linkPath: "theta://verificer", linkHasState: true, linkAgeS: 3600, linkVsFlowS: -3540,
+  flow: "live", flowAgeS: 60, earlier: 1, linkIsEarlier: false,
+});
+eq(L.mitidLinkDetail(live, `theta://verificer?code=c&state=app.${t36(at - 300_000)}.e`, 1, at).linkIsEarlier, true);
+eq(L.mitidLinkDetail(null, "theta://verificer?error=server_error", undefined, at), {
+  link: "error:server_error", linkPath: "theta://verificer", linkHasState: false, linkAgeS: null, linkVsFlowS: null,
+  flow: "none", flowAgeS: null, earlier: 0, linkIsEarlier: false,
+});
+eq(L.mitidLinkDetail(live, "theta://verificer?code=c&state=s", 2, at).flow, "otherUser");
+eq(L.mitidLinkDetail(live, "theta://verificer?code=c&state=s", 1, at + 3_600_000).flow, "expired");
 // Android: Theta back in front with no link yet (the member came back by the
 // icon or the app list, the MitID tab still open behind): the prompt shows only
 // while THIS flow is live and unanswered.
