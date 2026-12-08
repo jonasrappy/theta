@@ -216,6 +216,35 @@ describe("GET /api/v1/search", () => {
     expect(body).not.toHaveProperty("topics");
   });
 
+  it("finds the same names with lowercase, title case and uppercase Danish letters", async () => {
+    const starts = await createGroup({ name: "Ældresagen Testgruppe Nord", privacyLevel: "public_group" });
+    const contains = await createGroup({ name: "Testgruppe om ældresagen", privacyLevel: "public_group" });
+    const event = await seedEvent({
+      title: "Ældresagen holder høstfest",
+      groupId: starts.id,
+      isPrivate: false,
+      authorId: member.id,
+    });
+    const person = await createUser({ name: "Anna Ældresagen" });
+    const expected = [`group:${starts.id}`, `group:${contains.id}`, `event:${event}`, `user:${person.id}`];
+
+    for (const mode of ["", "&perType=4"]) {
+      for (const terms of [["æl", "Æl", "ÆL"], ["ældresagen", "Ældresagen", "ÆLDRESAGEN"]]) {
+        const results: string[][] = [];
+        for (const term of terms) {
+          const res = await get(`/api/v1/search?q=${encodeURIComponent(term)}&types=groups,events,users${mode}`, member);
+          expect(res.statusCode).toBe(200);
+          const found = ids(res.json());
+          expect(found, term).toEqual(expect.arrayContaining(expected));
+          expect(found.indexOf(expected[0]!)).toBeLessThan(found.indexOf(expected[1]!));
+          results.push(found);
+        }
+        expect(results[1]).toEqual(results[0]);
+        expect(results[2]).toEqual(results[0]);
+      }
+    }
+  });
+
   it("carries a permalink each hit can actually be opened at", async () => {
     const res = await get(`/api/v1/search?q=${TERM}`, member);
     const hits = res.json().data as {
@@ -715,7 +744,7 @@ describe("GET /api/v1/search — short terms and perType", () => {
    * THE CONTAINS SCAN IS SKIPPED, NOT FILTERED. A black box cannot tell —
    * the contains rows rank below every prefix row either way, and paging on
    * reaches them — so this reads the plan: with a page's worth of prefix
-   * matches the contains arm (the one with `NOT ILIKE`) is never executed.
+   * matches the contains arm (the one with `NOT LIKE`) is never executed.
    */
   it("looks for names containing a short term only when fewer than a page start with it", async () => {
     await createGroup({ name: `${SHORT}wklubben`, privacyLevel: "public_group", slug: uniq("kortto") });
@@ -731,7 +760,7 @@ describe("GET /api/v1/search — short terms and perType", () => {
                 sql`EXPLAIN (ANALYZE, FORMAT JSON) ${query}`,
               );
               const walk = (node: Record<string, unknown>): void => {
-                if (String(node["Filter"] ?? "").includes("!~~*")) loops = node["Actual Loops"] as number;
+                if (String(node["Filter"] ?? "").includes("!~~")) loops = node["Actual Loops"] as number;
                 for (const child of (node["Plans"] as Record<string, unknown>[] | undefined) ?? []) walk(child);
               };
               walk((out[0]!["QUERY PLAN"] as { Plan: Record<string, unknown> }[])[0]!.Plan);

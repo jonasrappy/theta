@@ -1090,6 +1090,10 @@ const SHORT_TERM_WALK = 500;
 /** A short term's post rank: the full-text tier's floor, `ts_rank` left out. */
 const SHORT_POST_RANK = 0.3;
 
+/** Match Danish letters even when the database's default locale is C. */
+const foldSearchCase = (value: SQL | string): SQL =>
+  sql`lower(${value} COLLATE pg_catalog."pg_c_utf8")`;
+
 /** The `sortAt` of a group or an event, which sort by id alone at equal rank. */
 export const NO_SORT_AT = "-infinity";
 
@@ -1250,8 +1254,8 @@ export async function searchRanked(
   const inGroup = opts.inGroup;
   if (inGroup != null) wanted.delete("groups");
   const escaped = escapeLike(opts.term);
-  const prefix = `${escaped}%`;
-  const contains = `%${escaped}%`;
+  const prefix = foldSearchCase(`${escaped}%`);
+  const contains = foldSearchCase(`%${escaped}%`);
   const full = opts.term.length >= FULL_SEARCH_MIN_LENGTH;
   const viewer = ctx.viewer.id;
   const perType = opts.perType;
@@ -1561,20 +1565,21 @@ export async function searchRanked(
     column: SQL,
     build: (rank: number | SQL, match: SQL, gate?: SQL) => SQL,
   ) => {
+    const folded = foldSearchCase(column);
     if (full) {
       arms.push(build(
-        sql`round((CASE WHEN ${column} ILIKE ${prefix} THEN 1.0 ELSE 0.6 END)::numeric, 6)`,
-        sql`${column} ILIKE ${contains}`,
+        sql`round((CASE WHEN ${folded} LIKE ${prefix} THEN 1.0 ELSE 0.6 END)::numeric, 6)`,
+        sql`${folded} LIKE ${contains}`,
       ));
       return;
     }
     // nosemgrep: theta-drizzle-sql-raw-dynamic -- `name` is a CTE name; the two callers pass "group" and "event"
     const starts = sql.raw(`${name}_starts`);
-    ctes.push(sql`${starts} AS MATERIALIZED (${build(1.0, sql`${column} ILIKE ${prefix}`)})`);
+    ctes.push(sql`${starts} AS MATERIALIZED (${build(1.0, sql`${folded} LIKE ${prefix}`)})`);
     arms.push(sql`(SELECT * FROM ${starts})`);
     arms.push(build(
       0.6,
-      sql`${column} ILIKE ${contains} AND ${column} NOT ILIKE ${prefix}`,
+      sql`${folded} LIKE ${contains} AND ${folded} NOT LIKE ${prefix}`,
       sql`(SELECT count(*) FROM ${starts}) < ${cap}`,
     ));
   };
@@ -1611,13 +1616,14 @@ export async function searchRanked(
    *
    * NAME FIRST, WEIGHT AFTER (OSO-1480). The candidates are the reachable
    * people whose name contains the term, read once (MATERIALIZED) through the
-   * trigram index on `users.name` (drizzle/0143); the shared-group weight is
+   * trigram index on the folded name (drizzle/0190); the shared-group weight is
    * then summed for THOSE people only, from their own memberships, rather than
    * over every active member of every group the viewer is in, each paying a
    * row-level-security check, before any name was looked at. The order is the
    * same: a person outside the candidates was never a hit.
    */
   if (wanted.has("users") && viewer != null && inGroup == null && opts.term.length >= PEOPLE_SEARCH_MIN_LENGTH) {
+    const foldedName = foldSearchCase(sql`u.name`);
     ctes.push(sql`people_mine AS (
       SELECT m.group_id,
              1.0 / greatest(app_group_member_count(m.group_id), 1) AS weight
@@ -1630,7 +1636,7 @@ export async function searchRanked(
     ctes.push(sql`people_candidates AS MATERIALIZED (
       SELECT u.id
         FROM users u
-       WHERE u.name ILIKE ${contains}
+       WHERE ${foldedName} LIKE ${contains}
          AND u.id <> ${viewer}
          AND u.deleted_at IS NULL AND u.active AND NOT u.staged AND NOT u.is_bot
          AND (u.suspended_till IS NULL OR u.suspended_till < now()))`);
@@ -1642,8 +1648,8 @@ export async function searchRanked(
          AND p.user_id IN (SELECT pc.id FROM people_candidates pc)
        GROUP BY p.user_id)`);
     const weight = sql`coalesce(pp.weight, 0)`;
-    const rank = sql`round((CASE WHEN u.name ILIKE ${prefix} THEN 1.0
-                                 WHEN u.name ILIKE ${`% ${escaped}%`} THEN 0.7
+    const rank = sql`round((CASE WHEN ${foldedName} LIKE ${prefix} THEN 1.0
+                                 WHEN ${foldedName} LIKE ${foldSearchCase(`% ${escaped}%`)} THEN 0.7
                                  ELSE 0.6 END
                             + 0.1 * ${weight} / (1 + ${weight}))::numeric, 12)`;
     arms.push(arm(sql`
