@@ -21,7 +21,7 @@ import { profileKey } from "../profile/hooks";
 import { MITID_RETURN, mitidLink } from "../shell/routes";
 import { useToast } from "../ui/Toast";
 import common from "../i18n/messages/common";
-import { mitidEarlier, mitidFailure, mitidRefusal, mitidReturn, mitidStillOpen, type MitidFlowRecord, type MitidMessage } from "./logic";
+import { mitidEarlier, mitidFailure, mitidLinkDetail, mitidRefusal, mitidReturn, mitidStillOpen, type MitidFlowRecord, type MitidMessage } from "./logic";
 
 /**
  * MITID IN A NATIVE AUTH SESSION (OSO-846). MitID refuses to run in an
@@ -119,11 +119,19 @@ export function useMitidFlow(me: Me | null, openWeb: (path: string) => void, ope
     (url: string, fromSession: boolean): { outcome: Promise<Outcome>; created: boolean; web?: WebStart } | null => {
       const back = mitidReturn(url);
       const rec = getRecord();
+      // Diagnostics only: a record it cannot read must not stop the link.
+      let seen: ReturnType<typeof mitidLinkDetail> | undefined;
+      try {
+        seen = mitidLinkDetail(rec, url, meId, Date.now());
+      } catch {
+        // `seen` stays undefined.
+      }
+      Sentry.addBreadcrumb({ category: "mitid", message: fromSession ? "session link" : "link", data: seen });
       // Idura's error without a state belongs to the live flow — running, or Android's kept one after `dismiss`.
       const state = back.state ?? ("reason" in back ? rec?.state : undefined);
       if (rec?.outcome && (rec.outcomeState ?? rec.state) === state) return { outcome: rec.outcome, created: false, web: rec.web };
       const refused = mitidRefusal(rec, state, meId, Date.now());
-      if (refused) return fromSession ? { outcome: Promise.resolve(failed(refused)), created: true } : null;
+      if (refused) return fromSession ? { outcome: Promise.resolve(failed(refused, undefined, undefined, seen)), created: true } : null;
       const outcome =
         "reason" in back
           ? Promise.resolve(failed(back.reason, back.detail))
@@ -239,6 +247,7 @@ export function useMitidFlow(me: Me | null, openWeb: (path: string) => void, ope
           return err instanceof ApiError && err.status === 404 ? "unavailable" : apiFailed("start", err);
         }
         setRecord({ state, userId: meId!, startedAt: Date.now(), web, earlier });
+        Sentry.addBreadcrumb({ category: "mitid", message: "start", data: { earlier: earlier.length, prevAnswered } });
         begun = state;
         // Fixture mode (Maestro on a simulator) cannot finish a real MitID login:
         // it skips the browser and pretends Idura answered with a code.
@@ -267,6 +276,8 @@ export function useMitidFlow(me: Me | null, openWeb: (path: string) => void, ope
       setBusy(true);
       // The attempts this one replaces, still answered (logic.ts `mitidEarlier`) — not one that made its outcome.
       const earlier = mitidEarlier(getRecord(), meId, Date.now());
+      // An answered attempt is not kept in `earlier`: its link arriving again would be refused (THETA-MOBILE-12).
+      const prevAnswered = !!getRecord()?.outcome;
       setRecord(null); // first: a taken or expired flow no longer answers
       try {
         const r = await flow();
@@ -355,7 +366,8 @@ function apiFailed(step: string, err: unknown): Outcome {
   return failed(errorCode(err.body) ?? `${step}_http${err.status}`, undefined, err);
 }
 
-function failed(reason: string, detail?: string, err?: unknown): Outcome {
+/** `link`: what the refused return link was (logic.ts `mitidLinkDetail`). */
+function failed(reason: string, detail?: string, err?: unknown, link?: ReturnType<typeof mitidLinkDetail>): Outcome {
   const f = mitidFailure(reason);
   if (!f) return "cancelled";
   if (f.report) {
@@ -363,7 +375,7 @@ function failed(reason: string, detail?: string, err?: unknown): Outcome {
       scope.setTag("mitid.reason", reason);
       scope.setFingerprint(["mitid", reason, Platform.OS]);
       scope.setLevel("warning");
-      scope.setExtras({ detail, platform: Platform.OS, error: err instanceof Error ? err.stack ?? err.message : err });
+      scope.setExtras({ detail, platform: Platform.OS, error: err instanceof Error ? err.stack ?? err.message : err, ...(link && { link }) });
       Sentry.captureMessage(`[mitid] ${reason}`);
     });
   }

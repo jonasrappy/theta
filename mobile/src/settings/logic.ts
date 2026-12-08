@@ -294,6 +294,39 @@ export function mitidRefusal(rec: MitidFlowRecord | null, state: string | undefi
   return rec.earlier?.some((e) => e.state === state && flowLive(e.startedAt, nowMs)) ? null : "stateMismatch";
 }
 
+/** When the server made a state (`app.<seconds, base36>.<random>`), in ms; null for any other shape. */
+const stateMadeAt = (state: string | undefined) => {
+  const m = state?.match(/^app\.([0-9a-z]+)\./);
+  return m ? parseInt(m[1]!, 36) * 1000 : null;
+};
+
+/**
+ * WHAT A RETURN LINK WAS, BESIDE THE FLOW IT CAME TO (THETA-MOBILE-12,
+ * 2026-12-08): a refusal's report and every link's breadcrumb, so the next
+ * refusal says where its link came from. `linkVsFlowS` is by the server's
+ * clock on both sides: below 0 an older attempt's link, above 0 a newer one
+ * (the record lost or overwritten); `linkAgeS` is by the phone's clock. No code, no state, nothing about the member.
+ */
+export function mitidLinkDetail(rec: MitidFlowRecord | null, url: string, userId: number | undefined, nowMs: number) {
+  const back = mitidReturn(url);
+  const state = back.state;
+  const linkAt = stateMadeAt(state);
+  const flowAt = stateMadeAt(rec?.state);
+  const earlier = rec?.earlier ?? [];
+  return {
+    link: "code" in back ? "code" : `error:${back.reason}`,
+    linkPath: url.split(/[?#]/)[0],
+    linkHasState: state !== undefined,
+    linkHasCode: /[?&]code=[^&#]/.test(url),
+    linkAgeS: linkAt === null ? null : Math.round((nowMs - linkAt) / 1000),
+    linkVsFlowS: linkAt === null || flowAt === null ? null : Math.round((linkAt - flowAt) / 1000),
+    flow: !rec ? "none" : rec.userId !== userId ? "otherUser" : flowLive(rec.startedAt, nowMs) ? "live" : "expired",
+    flowAgeS: rec ? Math.round((nowMs - rec.startedAt) / 1000) : null,
+    earlier: earlier.length,
+    linkIsEarlier: earlier.some((e) => e.state === state),
+  };
+}
+
 /**
  * The attempts a new flow keeps answering: the one it replaces, unless that one is another
  * member's, past 15 minutes or already made its outcome, and that one's own earlier ones still live.
